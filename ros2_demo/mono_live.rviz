@@ -1,0 +1,66 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 1
+      Plane Cell Count: 20
+      Color: 160; 160; 164
+    - Class: rviz_default_plugins/Map
+      Name: Mono map (live)
+      Enabled: true
+      Topic:
+        Value: /mono/map
+        Durability Policy: Volatile
+      Color Scheme: map
+      Alpha: 0.8
+    - Class: rviz_default_plugins/Map
+      Name: Saved map (map_server)
+      Enabled: true
+      Topic:
+        Value: /map
+        Durability Policy: Transient Local
+      Color Scheme: map
+      Alpha: 0.8
+    - Class: rviz_default_plugins/Path
+      Name: Camera path
+      Enabled: true
+      Topic:
+        Value: /mono/path
+      Color: 255; 0; 0
+      Line Style: Billboards
+      Line Width: 0.03
+    - Class: rviz_default_plugins/Path
+      Name: SLAM path (offline)
+      Enabled: true
+      Topic:
+        Value: /slam/path
+      Color: 0; 85; 255
+      Line Style: Billboards
+      Line Width: 0.03
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Marker Scale: 0.4
+    - Class: rviz_default_plugins/Image
+      Name: Camera
+      Enabled: true
+      Topic:
+        Value: /camera/color/image_raw
+  Global Options:
+    Fixed Frame: odom
+    Background Color: 48; 48; 48
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 60
+      X: 0
+      Y: 0
+Window Geometry:
+  Width: 1400
+  Height: 900

@@ -89,17 +89,26 @@ Eight rosbags recorded on our lab robot (ROS 2, Orbbec Femto Bolt) were processe
 ## Repository layout
 
 ```
-src/orbbec_bev_odometry/orbbec_bev_odometry/
-  multi_scene_pnp.py       monocular depth + PnP front end (SIFT / SuperPoint+LightGlue)
-  appearance_slam.py       DINOv2 retrieval, geometric verification, pose graph
-  build_global_map.py      BEV occupancy map from a trajectory
-  export_nav2_map.py       Nav2 map export (PGM + YAML)
-  rosbag_to_sequence.py    ROS 2 bag -> image sequence + calibration
-  multi_scene_bev_prep.py  BEV cache for the mapping stage
-  keypoint_bev_model.py, train_*.py   learned BEV odometry (earlier work)
-  bev_odometry_node.py, pointcloud_odometry_node.py   earlier ROS 2 nodes (depth-camera based)
-checkpoints/               trained weights of the learned BEV models
-docs/images/               figures used in this README
+src/orbbec_bev_odometry/orbbec_bev_odometry/   the method (Python package)
+  scale_da3_by_floor_curve.py  floor range curve: metric scale for DA3 depth   <- core
+  multi_scene_pnp.py           SuperPoint+LightGlue PnP front end, no-sideways constraint   <- core
+  gen_da3_depth.py             Depth Anything 3 depth per frame
+  multichannel_bev.py          depth -> bird's-eye-view grid
+  multi_scene_bev_prep.py      BEV cache for the mapping stage
+  appearance_slam.py           DINOv2 loop closure + pose graph (uses loop_slam, se2, planar_icp, ...)
+  export_nav2_map.py           Nav2 map (PGM + YAML); occupancy_rules.py = map rules shared with the live node
+  evaluate_lidar_ref.py        ATE against the LiDAR reference (lidar_reference.py)
+  rosbag_to_sequence.py        ROS 2 bag -> image sequence + calibration
+  (remaining modules are helpers imported by the files above)
+src/OrbbecSDK_ROS2/            camera driver (git submodule)
+ros2_demo/                     live ROS 2 demo: camera_player, da3_depth_node, mono_slam_live, RViz config,
+                               run_live.sh (live), show_map.sh (Nav2 map_server)
+wsl/                           WSL Ubuntu 24.04 + ROS 2 Jazzy setup (01-03) and run_offline_wsl.sh (whole pipeline);
+                               wsl/tools/ = screenshot and check helpers
+scripts/                       demo_lab2_backend.sh (Windows, Git Bash)
+docs/images/                   figures used in this README
+archive/                       earlier work kept for reference, not used by the current pipeline
+                               (depth-camera / point-cloud odometry, learned BEV, yaw studies, old results)
 ```
 
 ## Typical offline run

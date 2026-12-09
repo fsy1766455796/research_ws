@@ -143,14 +143,7 @@ def test_empty_input_and_independent_sequences():
     assert result["b"]["endpoint_yaw_error_deg"] == 0
 
 
-@pytest.mark.parametrize("name", ["evaluate_icp_bev", "evaluate_ecc_bev"])
-def test_existing_callers_share_helper_and_can_serialize_summary(name):
-    module = importlib.import_module("orbbec_bev_odometry." + name)
-    assert module._trajectory_metrics is _trajectory_metrics
-    summary = {"trajectory": module._trajectory_metrics([
-        _row(0, 1), _row(3, 4),
-    ])}
-    assert json.loads(json.dumps(summary, allow_nan=False)) == summary
+
 
 
 def test_evaluator_import_does_not_require_scipy_or_local_backend():
@@ -165,3 +158,6 @@ assert _trajectory_metrics([]) == {}
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+# test_existing_callers_share_helper_and_can_serialize_summary moved to archive/old_code/test/
+# with evaluate_icp_bev.py / evaluate_ecc_bev.py (2026-12-01 clean-up).

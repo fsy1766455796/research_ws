@@ -1,13 +1,9 @@
 """Export a SLAM result as a ROS 2 Nav2 occupancy map (map.pgm + map.yaml).
 
 Input: ``trajectories.csv`` from ``appearance_slam`` / ``loop_slam`` (world
-poses per frame and the BEV file of the frame).  Every BEV cell is classified
-with the height bins of the 9-channel BEV:
-
-* obstacle evidence: any height bin 0.25-1.8 m (channels 6, 7, 8);
-* free evidence: ray casting.  The forward camera sees little floor, so for
-  every 1 deg bearing inside the camera field of view the cells between the
-  camera and the nearest obstacle cell are marked free.
+poses per frame and the BEV file of the frame).  The per-frame obstacle/free
+rule and the occupied/free decision are in ``occupancy_rules`` (shared with
+the live ROS 2 node); ``--legacy-rules`` reproduces maps made before 2026-12-01.
 
 Evidence is accumulated per map cell in the world frame; a cell is occupied
 with enough obstacle hits that also make up a minimum share of all hits,
@@ -23,36 +19,15 @@ from pathlib import Path
 
 import numpy as np
 
+from orbbec_bev_odometry import occupancy_rules as rules
 
-def frame_cells(path, max_range):
+
+def frame_cells(path, max_range, floor_clear=True):
     meta = json.loads((Path(path).parent / 'metadata.json').read_text(encoding='utf-8'))['bev_config']
     with np.load(path, allow_pickle=False) as archive:
         bev = archive['bev'].astype(np.float32)
-    res = float(meta['resolution_m'])
-    obstacle = (bev[6] > 0.5) | (bev[7] > 0.5) | (bev[8] > 0.5)
-    rows, cols = np.nonzero(obstacle)
-    pts = np.column_stack((meta['forward_min_m'] + (rows + 0.5) * res, meta['left_min_m'] + (cols + 0.5) * res))
-    pts = pts[np.hypot(pts[:, 0], pts[:, 1]) <= max_range]
-    # ray casting from the camera (base_link ~ (0.23, 0)) to the nearest obstacle per 1 deg bearing
-    cam = np.array([0.23, 0.0])
-    rel = pts - cam
-    ok = rel[:, 0] > 0.05
-    bearing = np.degrees(np.arctan2(rel[ok, 1], rel[ok, 0]))
-    dist = np.hypot(rel[ok, 0], rel[ok, 1])
-    free = []
-    half_fov = 34.0
-    for b in range(-int(half_fov), int(half_fov) + 1):
-        sel = np.abs(bearing - b) <= 0.5
-        if not sel.any():
-            continue
-        d = dist[sel].min() - 1.5 * res
-        if d <= 0:
-            continue
-        r = np.arange(0.2, d, res / 2)
-        a = math.radians(b)
-        free.append(np.column_stack((cam[0] + r * math.cos(a), cam[1] + r * math.sin(a))))
-    free = np.concatenate(free) if free else np.zeros((0, 2))
-    return pts, free
+    return rules.frame_cells(bev, float(meta['resolution_m']), meta['forward_min_m'], meta['left_min_m'],
+                             max_range=max_range, floor_clear=floor_clear)
 
 
 def to_world(pose, pts):
@@ -67,13 +42,22 @@ def main(argv=None):
     parser.add_argument('--pose', default='optimized', help='optimized | target | raw')
     parser.add_argument('--resolution', type=float, default=0.05)
     parser.add_argument('--stride', type=int, default=2)
-    parser.add_argument('--max-range', type=float, default=4.0)
-    parser.add_argument('--min-occupied-hits', type=int, default=3)
-    parser.add_argument('--min-occupied-share', type=float, default=0.3)
-    parser.add_argument('--min-free-hits', type=int, default=2)
+    parser.add_argument('--legacy-rules', action='store_true',
+                        help='map rules used before 2026-12-01 (4 m, 3 hits, 30 %%, no floor clearing, no blob filter)')
+    parser.add_argument('--max-range', type=float, default=None)
+    parser.add_argument('--min-occupied-hits', type=int, default=None)
+    parser.add_argument('--min-occupied-share', type=float, default=None)
+    parser.add_argument('--min-free-hits', type=int, default=None)
+    parser.add_argument('--min-blob', type=int, default=None, help='drop occupied blobs smaller than this (cells)')
     parser.add_argument('--title', default='')
     parser.add_argument('--lang', choices=('zh', 'en'), default='zh', help='language of the preview text')
     args = parser.parse_args(argv)
+    rule = dict(rules.LEGACY if args.legacy_rules else rules.DEFAULTS)
+    for key, val in (('max_range', args.max_range), ('min_occ_hits', args.min_occupied_hits),
+                     ('min_occ_share', args.min_occupied_share), ('min_free_hits', args.min_free_hits),
+                     ('min_blob', args.min_blob)):
+        if val is not None:
+            rule[key] = val
     output = Path(args.output_dir)
     output.mkdir(parents=True, exist_ok=False)
     with open(args.trajectories, encoding='utf-8-sig', newline='') as stream:
@@ -81,7 +65,7 @@ def main(argv=None):
     occ_pts, free_pts, traj = [], [], {}
     for r in rows[::args.stride]:
         pose = [float(r[f'{args.pose}_{k}']) for k in ('x_m', 'y_m', 'yaw_rad')]
-        o, f = frame_cells(r['bev'], args.max_range)
+        o, f = frame_cells(r['bev'], rule['max_range'], rule['floor_clear'])
         occ_pts.append(to_world(pose, o))
         free_pts.append(to_world(pose, f))
     for r in rows:
@@ -99,8 +83,8 @@ def main(argv=None):
         np.add.at(h, (ix[keep, 0], ix[keep, 1]), 1)
         return h
     occ, free = hist(occ_pts), hist(free_pts)
-    occupied = (occ >= args.min_occupied_hits) & (occ >= args.min_occupied_share * (occ + free))
-    is_free = (free >= args.min_free_hits) & ~occupied
+    occupied, is_free = rules.classify(occ, free, rule['min_occ_hits'], rule['min_occ_share'],
+                                       rule['min_free_hits'], rule['min_blob'])
     grid = np.full((width, height), 205, np.uint8)
     grid[is_free] = 254
     grid[occupied] = 0
@@ -114,7 +98,7 @@ def main(argv=None):
     stats = dict(width=int(width), height=int(height), resolution=args.resolution,
                  origin=[float(lo[0]), float(lo[1])], occupied_cells=int(occupied.sum()),
                  free_cells=int(is_free.sum()), unknown_cells=int(grid.size - occupied.sum() - is_free.sum()),
-                 pose=args.pose, source=str(Path(args.trajectories).resolve()))
+                 pose=args.pose, rules=rule, source=str(Path(args.trajectories).resolve()))
     (output / 'map_info.json').write_text(json.dumps(stats, indent=2, ensure_ascii=False), encoding='utf-8')
     # preview
     import matplotlib

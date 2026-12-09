@@ -22,3 +22,7 @@ __pycache__/
 .idea/
 *~
 .DS_Store
+
+# Generated package metadata and local test outputs
+*.egg-info/
+/archive/wsl_test_outputs/
